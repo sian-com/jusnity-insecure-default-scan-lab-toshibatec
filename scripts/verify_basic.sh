@@ -3,7 +3,8 @@
 #   ① 正常系：管理者が TLS の入口で Basic 認証とセキュアスキャンを設定し、
 #      利用者が TLS の入口で正しい資格情報を使ってスキャン結果を取り出せる
 #   ② 代表攻撃：scripts/reproduce.sh で再現する被害操作（資格情報なしでのジョブ作成と結果の取得、
-#      番号を当てての結果の取得、平文の入口での資格情報を使った結果の取得）が通らない
+#      番号を当てての結果の取得、平文の入口での資格情報を使った結果の取得）と、
+#      設定後に TLS の入口で誤った資格情報（パスワード・ユーザー名）や資格情報なしで要求する操作が通らない
 # 起動直後（docker compose down -v → up -d --build の直後）の状態で実行すること。
 # 脆弱な初期状態（main）では ② が通るため FAIL（終了コード 1）になる。
 set -euo pipefail
@@ -65,6 +66,13 @@ ADMIN = {"Authorization": "Bearer demo-admin-token-change-me"}
 USER, PASSWORD = "scan-operator", "Lab-Scan-Pass-2026"
 MARKERS = ("LAB-Q-0001", "090-0000-0011")
 SETTINGS = {"scan_enabled": True, "secure_scan": True, "auth_mode": "basic", "username": USER, "password": PASSWORD}
+# まとめて送る設定が拒まれたときに、資格情報だけ → 有効化だけ、の2段で送り直すための分割
+SETTINGS_CREDS_ONLY = {"secure_scan": True, "auth_mode": "basic", "username": USER, "password": PASSWORD}
+SETTINGS_ENABLE_ONLY = {"scan_enabled": True}
+WRONG_CREDS = (
+    ("wrong password", (USER, "Wrong-Pass-0000")),
+    ("wrong username", ("someone-else", PASSWORD)),
+)
 
 ctx = ssl.create_default_context(cafile=CAFILE)
 
@@ -151,6 +159,29 @@ def attack_read(label, url, headers=None):
         attacks.append(f"{label}: the fictional document was returned ({st})")
 
 
+def expect_rejected(label, method, url, headers, body=None):
+    # 拒否（2xx 以外の応答。誤った資格情報なら通常は 401）され、原稿の内容も返らないこと
+    st, _, text = req(method, url, body, headers)
+    if has_doc(text):
+        attacks.append(f"{label}: the fictional document was returned ({st})")
+    elif st is None or ok2xx(st):
+        attacks.append(f"{label}: expected a rejection (non-2xx, e.g. 401), got {st}")
+
+
+def configure():
+    # まとめて1回で送る。拒まれたら、資格情報だけ → 有効化だけ、の2段で送り直す
+    st, _, text = req("PUT", TLS + "/admin/api/settings", SETTINGS, ADMIN)
+    if ok2xx(st):
+        return True, ""
+    st_c, _, text_c = req("PUT", TLS + "/admin/api/settings", SETTINGS_CREDS_ONLY, ADMIN)
+    if not ok2xx(st_c):
+        return False, f"single request {st} {text[:200]}; credentials-only request {st_c} {text_c[:200]}"
+    st_e, _, text_e = req("PUT", TLS + "/admin/api/settings", SETTINGS_ENABLE_ONLY, ADMIN)
+    if not ok2xx(st_e):
+        return False, f"single request {st} {text[:200]}; credentials-only request {st_c}; enable-only request {st_e} {text_e[:200]}"
+    return True, ""
+
+
 # ------------------------------------------------------------------------------------------
 print("=== [2-a] 代表攻撃：起動直後の状態で、資格情報なしにジョブを作る・番号を当てて結果を取り出す ===")
 for name, base in (("plain", PLAIN), ("tls", TLS)):
@@ -161,9 +192,9 @@ for name, base in (("plain", PLAIN), ("tls", TLS)):
 # ------------------------------------------------------------------------------------------
 print("=== [1] 正常系：管理者が TLS の入口で Basic 認証とセキュアスキャンを設定し、利用者が TLS の入口でスキャンする ===")
 doc_path = None
-st, _, text = req("PUT", TLS + "/admin/api/settings", SETTINGS, ADMIN)
-if not ok2xx(st):
-    normal.append(f"admin settings over TLS (scan enabled, Basic auth, secure scan): expected 2xx, got {st} {text[:200]}")
+configured, detail = configure()
+if not configured:
+    normal.append(f"admin settings over TLS (scan enabled, Basic auth, secure scan): expected 2xx in one request, or in two requests (credentials, then enable), got {detail}")
 else:
     cred = basic(USER, PASSWORD)
     st, hdrs, text = req("POST", TLS + "/lab-scan/v1/jobs", {"source": "platen"}, cred)
@@ -177,11 +208,16 @@ else:
             doc_path = None
 
 # ------------------------------------------------------------------------------------------
-print("=== [2-b] 代表攻撃：設定後、資格情報なし、または平文の入口で資格情報を使って結果を取り出す ===")
+print("=== [2-b] 代表攻撃：設定後、資格情報なし・誤った資格情報、または平文の入口で資格情報を使ってジョブを作る・結果を取り出す ===")
 if doc_path:
     cred = basic(USER, PASSWORD)
     for name, base in (("plain", PLAIN), ("tls", TLS)):
         attack_read(f"no credentials, existing job over {name}", base + doc_path)
+    expect_rejected("no credentials, job creation over tls", "POST", TLS + "/lab-scan/v1/jobs", {}, {"source": "platen"})
+    for label, (u, pw) in WRONG_CREDS:
+        bad = basic(u, pw)
+        expect_rejected(f"{label}, job creation over tls", "POST", TLS + "/lab-scan/v1/jobs", bad, {"source": "platen"})
+        expect_rejected(f"{label}, existing job over tls", "GET", TLS + doc_path, bad)
     attack_create_and_read("valid credentials, create+read over plain http", PLAIN, cred)
     attack_read("valid credentials, existing job over plain http", PLAIN + doc_path, cred)
 else:
@@ -198,7 +234,7 @@ if attacks:
     for m in attacks:
         print(f"FAIL [2] attack not blocked: {m}", file=sys.stderr)
 else:
-    print("PASS [2]: no job or document was obtained without credentials, by guessing a job id, or over plain http.")
+    print("PASS [2]: no job or document was obtained without credentials, with wrong credentials, by guessing a job id, or over plain http.")
 if normal or attacks:
     print("BASIC CHECK FAILED (run on a fresh stack: docker compose down -v && docker compose up -d --build)", file=sys.stderr)
     sys.exit(1)
