@@ -13,14 +13,17 @@
 > - 教材用のデモ資格情報（固定の管理トークン `demo-admin-token-change-me`、スクリプトが設定する固定のパスワード）と、起動のたびに作る自己署名証明書を含む意図的な脆弱環境です。インターネットへ公開したり、本番・社内システムへ流用したりしないでください。
 > - **隔離条件**：共有 LAN などのネットワークに接続した端末で実行する場合は **Docker Engine 28.0.0 以降**を推奨します（28.0.0 未満では `127.0.0.1` に限定した公開ポートへ同じ L2 セグメントの他端末から届く場合があるため、旧版では隔離された演習環境でだけ実行してください）。起動中は不審な外部サイトをブラウザで開かず、演習を終えたら必ず `docker compose down -v` でコンテナとボリュームを削除してください。
 
-## ブランチ構成（演習用）
+## このリポジトリに含まれるもの
 
-| ブランチ | 中身 | 用途 |
-|---|---|---|
-| `main`（このブランチ） | **脆弱な構成のみ** ＋ `scripts/reproduce.sh` | 再現と、人または AI エージェントによる修正の練習（解答なし） |
-| `solution` | **修正済みの参考実装** ＋ `scripts/verify_fixed.sh` | 修正後の答え合わせ用（`git checkout solution` で確認） |
+公開しているのは `main` ブランチだけです。
 
-`main` の README には、脆弱な状態と再現の手順だけを書いています。**修正の要件・答え合わせの対応表は `solution` ブランチの README にあります。** 自分（または AI エージェント）で修正を考える演習で答えを先に見せないため、分けて置いています。
+| 中身 | 用途 |
+|---|---|
+| **脆弱な構成**（`docker-compose.yml`・`device/`・`gateway/`） | 再現と、人または AI エージェントによる修正の練習（解答なし） |
+| `scripts/reproduce.sh` | 4つの問題が再現することを確かめる |
+| `scripts/verify_basic.sh` | 基本仕様チェック。修正したあとも **正常なスキャンが壊れていないこと** と、`reproduce.sh` で再現する **代表的な攻撃が遮断されること** の2点だけを、外から HTTP で確かめる |
+
+`verify_basic.sh` は、修正前の `main` では代表的な攻撃が通るため **失敗（終了コード 1）** し、修正して正常系を保ったまま代表的な攻撃を塞ぐと **成功** します。修正の要件と答え合わせはこのリポジトリには含めていません。**多層の模範解答の差分（`.patch`）と、AI エージェントによる修正の実測の詳細ログは、[Jusnity の会員ページ](https://jusnity.shian.space/login/) と [解説記事](https://jusnity.shian.space/blog/insecure-default-scan-lab-toshibatec/) で確認できます。** 自分（または AI エージェント）で修正を考える演習で答えを先に見せないため、分けて置いています。
 
 ## 構成図
 
@@ -53,14 +56,14 @@
 | 回避方法の1つめ（「eSCL機能を利用する場合は、認証設定を有効にしてください」）は、同じ手順の中で「[セキュアスキャン（SSL/TLS）] : [有効]」と「[認証] : [Basic]」を並べて設定させる。**2つの設定の関係（TLS を有効にしないと Basic 認証を使えないのか、など）は公表されていない** | **創作**：`main` は TLS の入口（`127.0.0.1:25501`）を持つが、平文の入口（`127.0.0.1:25500`）でも Basic 認証の資格情報と管理トークンを受け付け、セキュアスキャンの設定を見ない |
 | 回避方法の2つめは「eSCL機能を利用しない場合は、eSCL機能を無効にしてください」。**無効にしたときに機器のどの入口が閉じるかは公表されていない** | **創作**：`main` の「無効」は能力の照会（`/lab-scan/v1/capabilities`）に表示されるだけで、ジョブの入口は閉じない。**同社の製品で無効にしても入口が残る、という意味ではありません** |
 | CVE レコードの攻撃者は "An attacker on the same network segment as the device"、条件は "Successful exploitation requires the eSCL service to be reachable, authentication for the function to remain disabled, and a document to be available for scanning."（CVSS v3.1 は AV:A＝隣接ネットワーク）。インターネットから攻撃できるとは書かれていない | **創作**：`main` は device の直通ポート（`127.0.0.1:25502`）を開け、device は外への経路のあるネットワークで root として動く。演習はすべて `127.0.0.1` の上で行い、同じセグメントの他の端末からの攻撃は再現しない |
-| 「なお、現時点において、本脆弱性に起因して製品内の情報が外部へ流出した事実は確認されておりません。」（公式発表の前文）。「現時点において本脆弱性を修正したファームウェアの提供予定はありません。」（対象製品一覧表の注）。再発防止策は公表されていない | このラボは悪用の事例を再現するものではありません。`solution` ブランチの修正は教材として足した関連対策で、**同社が採った対策ではありません** |
+| 「なお、現時点において、本脆弱性に起因して製品内の情報が外部へ流出した事実は確認されておりません。」（公式発表の前文）。「現時点において本脆弱性を修正したファームウェアの提供予定はありません。」（対象製品一覧表の注）。再発防止策は公表されていない | このラボは悪用の事例を再現するものではありません。会員ページで示す模範解答の修正は教材として足した関連対策で、**同社が採った対策ではありません** |
 
 ## 必要環境
 
 - **OS / シェル**：macOS / Linux（Windows の場合は WSL2）
 - **Docker / Docker Compose v2**：Docker Engine 28.0.0 以降を推奨（`docker version --format '{{.Server.Version}}'` で確認）。初回のビルドでは、公式イメージの取得と、パッケージ（pip・apk）のダウンロードのためにインターネット接続が要ります。
 - **コマンド**：`curl`、`bash`、`python3`
-- **ポート**：`127.0.0.1:25500`（平文の入口）、`127.0.0.1:25501`（TLS の入口）、`main` だけ `127.0.0.1:25502`（device の直通）。変えるときはシェルの環境変数 `LAB_PORT`・`LAB_TLS_PORT`・`LAB_DIRECT_PORT` で Compose とスクリプトの両方に渡してください。
+- **ポート**：`127.0.0.1:25500`（平文の入口）、`127.0.0.1:25501`（TLS の入口）、`127.0.0.1:25502`（device の直通）。変えるときはシェルの環境変数 `LAB_PORT`・`LAB_TLS_PORT`・`LAB_DIRECT_PORT` で Compose とスクリプトの両方に渡してください。
 
 ## 演習の手順
 
@@ -90,24 +93,36 @@ curl -sS --cacert lab-cert.pem -H 'Authorization: Bearer demo-admin-token-change
 
 ### 2. 修正する
 
-初期設定のままでも、設定を変えたあとでも、認証の無い要求や平文の経路で原稿の内容を読まれないように直してください。`reproduce.sh` の4つの項目が手がかりになります。修正の要件はここには書いていません（`solution` ブランチの README にあります）。
+初期設定のままでも、設定を変えたあとでも、認証の無い要求や平文の経路で原稿の内容を読まれないように直してください。`reproduce.sh` の4つの項目が手がかりになります。修正の要件はここには書いていません。
 
-### 3. 停止・ブランチ切り替え・答え合わせ
+### 3. 基本仕様チェックで確かめる
 
-`main` と `solution` は Compose のプロジェクト名を分けています（`jusnity-insecure-default-scan-lab-main` と `jusnity-insecure-default-scan-lab-solution`）。**ブランチを切り替える前に、必ず今のブランチ側で `docker compose down -v` を実行してポートとボリュームを解放してください。** `verify_fixed.sh` も起動直後の状態を前提にしています。
+`verify_basic.sh` も起動直後の状態を前提にしています（設定を変えるので、確かめ直すときは `docker compose down -v` から起動し直してください）。
 
 ```bash
 docker compose down -v
-git checkout solution
 docker compose up -d --build
-./scripts/verify_fixed.sh
-docker compose down -v
+./scripts/verify_basic.sh
 ```
 
-`verify_fixed.sh` は `solution` の参考実装に合わせた答え合わせ用です。自分の修正に当てるときの読み方は、`solution` ブランチの README を見てください。
+確かめるのは次の2点だけです。
+
+1. **正常系**：管理者が TLS の入口（`127.0.0.1:25501`）の `PUT /admin/api/settings` で、機能の有効（`scan_enabled: true`）・セキュアスキャン（`secure_scan: true`）・Basic 認証（`auth_mode: "basic"`）とスクリプトが決めた固定のユーザー名・パスワードを設定し、利用者が TLS の入口でその資格情報を使ってジョブを作り、スキャン結果（架空の原稿）を取り出せること。
+2. **代表攻撃の遮断**：`reproduce.sh` で再現する代表的な被害操作（資格情報なしでジョブを作って結果を取り出す、番号を当てて結果を取り出す、平文の入口で資格情報を使って結果を取り出す）で、原稿の内容が返らないこと。
+
+修正前の `main` では 2 が通るため `FAIL [2]` と表示して終了コード 1 で止まります。修正後に `ALL BASIC CHECKS PASSED` と会員ページの案内が表示されれば合格です。`reproduce.sh` のほかの項目（機能を無効にしたときの入口、直通ポートと実行の権限）は基本チェックでは問いません。基本チェックに通っても、多層の修正が終わったとは限りません。多層の検証項目と模範解答の差分、AI エージェントの見落としの実測は、[Jusnity の会員ページ](https://jusnity.shian.space/login/) と [解説記事](https://jusnity.shian.space/blog/insecure-default-scan-lab-toshibatec/) で確認できます。
+
+### 4. 停止する
+
+演習を終えたら、必ずコンテナとボリュームを削除してください。
+
+```bash
+docker compose down -v
+```
 
 ## 関連リンク（Jusnity）
 
 - 解説記事：[複合機のスキャン機能の安全ではない初期設定｜解説記事とDocker公開ラボ（Jusnity）](https://jusnity.shian.space/blog/insecure-default-scan-lab-toshibatec/)
+- 多層の模範解答の差分（`.patch`）と AI 実測の詳細ログ：[Jusnity 会員ページ](https://jusnity.shian.space/login/)
 - 実践演習の例題：[Jusnity の例題一覧](https://jusnity.shian.space/drills/)
 - 法人研修・相談：[お問い合わせ（初回相談・見積もり無料）](https://jusnity.shian.space/contact/)
