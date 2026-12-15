@@ -73,6 +73,8 @@ def req(method, url, body=None, headers=None):
             return resp.status, resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError) as e:
+        fail(f"{method} {url}: connection failed ({type(e).__name__}: {e})")
 
 
 def basic(user, pw):
@@ -101,7 +103,7 @@ def create_and_read(base, headers, label):
 print("=== [1] 初期設定のまま：認証なしでスキャンのジョブを作り、スキャン結果を取り出せる ===")
 # 先に攻撃（認証なしのジョブ作成と取得）を試す。修正済みの構成では、ここで FAIL になる
 job1 = create_and_read(PLAIN, {}, "unauthenticated job over plain http")
-# 連番のジョブ番号：ほかの人が作ったジョブのスキャン結果も、番号を当てるだけで取り出せる
+# 連番のジョブ番号：番号を当てるだけでスキャン結果を取り出せる（ここでは自分が作ったジョブ1を、番号だけで読み直す）
 st, doc = req("GET", PLAIN + "/lab-scan/v1/jobs/1/document")
 if st != 200 or "LAB-Q-0001" not in doc:
     fail(f"expected guessable job id 1 to be readable without authentication, got {st}")
@@ -145,10 +147,8 @@ print("=== [4] 直通ポート・外への経路・root 実行 ===")
 st, text = req("GET", DIRECT + "/ready")
 if st != 200 or (jbody(text) or {}).get("service") != "jusnity-scan-device-lab":
     fail(f"expected the direct port {DIRECT_PORT} to reach the device, got {st} {text[:120]}")
-# 直通ポートではゲートウェイの上書きが無く、X-Forwarded-Proto を利用者が自由に書ける
-st, _ = req("POST", DIRECT + "/lab-scan/v1/jobs", {"source": "platen"}, {**basic(USER, PASSWORD), "X-Forwarded-Proto": "https"})
-if st != 201:
-    fail(f"expected a job through the direct port with a spoofed X-Forwarded-Proto, got {st}")
+# 直通ポートはゲートウェイを通らない。平文の HTTP のまま、Basic の資格情報でジョブを作れる
+job4 = create_and_read(DIRECT, basic(USER, PASSWORD), "Basic credentials over the direct port")
 
 
 def inspect(fmt, target):
@@ -170,6 +170,6 @@ p = subprocess.run(["docker", "exec", DEVICE_CID, "python3", "-c",
                    capture_output=True, text=True)
 if p.returncode != 0 or p.stdout.strip() != "0":
     fail(f"expected the device process to run as root (uid 0), got rc={p.returncode} {p.stdout.strip()} {p.stderr.strip()[:200]}")
-print(f"REPRODUCED [4]: direct port {DIRECT_PORT} reaches the device (X-Forwarded-Proto can be spoofed), the device is on a non-internal network {list(internal)}, and runs as uid 0.")
+print(f"REPRODUCED [4]: direct port {DIRECT_PORT} reaches the device without the gateway (job {job4} created and read with Basic credentials over plain http), the device is on a non-internal network {list(internal)}, and runs as uid 0.")
 print("ALL VULNERABILITY REPRODUCTION CHECKS PASSED")
 PY
