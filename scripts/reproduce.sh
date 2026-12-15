@@ -99,16 +99,17 @@ def create_and_read(base, headers, label):
 
 # ------------------------------------------------------------------------------------------
 print("=== [1] 初期設定のまま：認証なしでスキャンのジョブを作り、スキャン結果を取り出せる ===")
+# 先に攻撃（認証なしのジョブ作成と取得）を試す。修正済みの構成では、ここで FAIL になる
+job1 = create_and_read(PLAIN, {}, "unauthenticated job over plain http")
+# 連番のジョブ番号：ほかの人が作ったジョブのスキャン結果も、番号を当てるだけで取り出せる
+st, doc = req("GET", PLAIN + "/lab-scan/v1/jobs/1/document")
+if st != 200 or "LAB-Q-0001" not in doc:
+    fail(f"expected guessable job id 1 to be readable without authentication, got {st}")
 st, text = req("GET", TLS + "/admin/api/settings", headers=ADMIN)
 s = jbody(text)
 want = {"scan_enabled": True, "secure_scan": False, "auth_mode": "none", "username": "", "password_set": False}
 if st != 200 or s != want:
     fail(f"expected factory default settings {want}, got {st} {text[:200]}")
-job1 = create_and_read(PLAIN, {}, "unauthenticated job over plain http")
-# 連番のジョブ番号：別の人が作ったジョブのスキャン結果も、番号を当てるだけで取り出せる
-st, doc = req("GET", PLAIN + "/lab-scan/v1/jobs/1/document")
-if st != 200 or "LAB-Q-0001" not in doc:
-    fail(f"expected guessable job id 1 to be readable without authentication, got {st}")
 print(f"REPRODUCED [1]: no credentials -> job {job1} created and the fictional document (LAB-Q-0001) was read; job id 1 is guessable.")
 
 # ------------------------------------------------------------------------------------------
