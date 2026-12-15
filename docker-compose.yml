@@ -1,0 +1,31 @@
+name: jusnity-insecure-default-scan-lab-main
+
+# 教材用の脆弱な構成（main）。ホストへの公開は 127.0.0.1 だけ。
+services:
+  device:
+    build: ./device
+    environment:
+      # 教材用のデモ資格情報（本番で使わない）
+      ADMIN_TOKEN: demo-admin-token-change-me
+    volumes:
+      - device_data:/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    # 設定漏れ（教材の創作）：ゲートウェイを通らずに device へ届く直通ポートが開いたまま
+    ports:
+      - "127.0.0.1:${LAB_DIRECT_PORT:-25502}:8000"
+
+  gateway:
+    build: ./gateway
+    depends_on:
+      device:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LAB_PORT:-25500}:8080"
+      - "127.0.0.1:${LAB_TLS_PORT:-25501}:8443"
+
+volumes:
+  device_data:
